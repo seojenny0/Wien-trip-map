@@ -10,11 +10,11 @@
   <script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
   <style>
     :root {
-      --paper: #f1efe6;
-      --ink: #292b28;
-      --park: #c8d8b8;
-      --water: #a9d5e1;
-      --line: #77776f;
+      --paper: #F2EFE6;
+      --ink: #555750;
+      --park: #D8E0CF;
+      --water:  #C6DDE3;
+      --line: #A18A78;
     }
     * { box-sizing: border-box; }
     body {
@@ -239,27 +239,27 @@ function restyleBaseMap() {
     try {
       if (layer.type === "background") {
         map.setPaintProperty(
-          layer.id, "background-color", "#f1efe6"
+          layer.id, "background-color", "#F2EFE6"
         );
       }
 
       if (layer.type === "fill" &&
           /building/.test(id)) {
-        map.setPaintProperty(layer.id, "fill-color", "#292b28");
+        map.setPaintProperty(layer.id, "fill-color", "#555750");
         map.setPaintProperty(layer.id, "fill-opacity", 0.94);
       }
 
       if (layer.type === "fill" &&
           /park|garden|grass|wood|landcover|landuse/.test(id)) {
-        map.setPaintProperty(layer.id, "fill-color", "#c8d8b8");
+        map.setPaintProperty(layer.id, "fill-color", "#D8E0CF");
       }
 
       if (layer.type === "fill" && /water/.test(id)) {
-        map.setPaintProperty(layer.id, "fill-color", "#a9d5e1");
+        map.setPaintProperty(layer.id, "fill-color", "#C6DDE3");
       }
 
       if (layer.type === "line" && /waterway/.test(id)) {
-        map.setPaintProperty(layer.id, "line-color", "#82bdcf");
+        map.setPaintProperty(layer.id, "line-color", "#A8CCD5");
       }
 
       // Style ordinary road lines as light streets.
