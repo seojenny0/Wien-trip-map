@@ -233,6 +233,17 @@ function addDistrictLayers(data) {
 function restyleBaseMap() {
   const layers = map.getStyle().layers || [];
 
+  // Disable 3D building extrusions permanently.
+  for (const layer of layers) {
+    if (layer.type === "fill-extrusion") {
+      map.setLayoutProperty(
+        layer.id,
+        "visibility",
+        "none"
+      );
+    }
+  }
+
   for (const layer of layers) {
     const id = layer.id.toLowerCase();
 
