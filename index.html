@@ -1,0 +1,441 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wien — Travel Atlas 2027</title>
+  <link href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css"
+        rel="stylesheet">
+  <script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
+  <style>
+    :root {
+      --paper: #f1efe6;
+      --ink: #292b28;
+      --park: #c8d8b8;
+      --water: #a9d5e1;
+      --line: #77776f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 14px/1.5 Georgia, serif;
+    }
+    header { padding: 16px 18px 10px; }
+    h1 { margin: 0; font-size: 25px; letter-spacing: .14em; }
+    .sub { font: 11px Arial, sans-serif; letter-spacing: .12em; }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      padding: 10px 14px;
+      border-block: 1px solid #c9c6bb;
+      font-family: Arial, sans-serif;
+    }
+    button, select, input {
+      padding: 8px 10px; border: 1px solid var(--line);
+      background: var(--paper); color: var(--ink);
+      border-radius: 3px; font: inherit;
+    }
+    button { cursor: pointer; }
+    #map { width: 100%; height: 68vh; min-height: 420px; }
+    #status, #help {
+      padding: 8px 14px; font: 12px Arial, sans-serif;
+    }
+    #pins {
+      padding: 12px 16px 24px;
+      font-family: Arial, sans-serif;
+    }
+    #pins li { margin: 8px 0; }
+    .muted { color: #68685f; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>WIEN</h1>
+    <div class="sub">TRAVEL ATLAS · 2027 · AUSTRIA</div>
+  </header>
+
+  <div class="controls">
+    <label>
+      <input id="streets" type="checkbox" checked>
+      Street names
+    </label>
+    <label>
+      <input id="districts" type="checkbox" checked>
+      23 districts
+    </label>
+    <label>
+      <input id="parks" type="checkbox" checked>
+      Parks & water
+    </label>
+    <button id="add">＋ Add place</button>
+    <button id="export">Export places JSON</button>
+    <button id="import">Import places JSON</button>
+    <input id="file" type="file" accept=".json,application/json"
+           hidden>
+  </div>
+
+  <div id="map"></div>
+  <div id="status">Loading map data…</div>
+  <div id="help">
+    Add place mode: click the map, then enter a name, category and notes.
+    Saved places are stored in this browser.
+  </div>
+  <section id="pins">
+    <h2>Saved places</h2>
+    <ul id="pin-list"></ul>
+    <p class="muted">
+      Data source: Stadt Wien — data.wien.gv.at.
+      Base map: OpenFreeMap / OpenStreetMap contributors.
+    </p>
+  </section>
+
+<script>
+const STYLE = "https://tiles.openfreemap.org/styles/liberty";
+const DISTRICTS =
+  "https://data.wien.gv.at/daten/geo?service=WFS" +
+  "&version=1.1.0&request=GetFeature" +
+  "&typeName=ogdwien:BEZIRKSGRENZEOGD" +
+  "&srsName=EPSG:4326&outputFormat=json";
+
+const STORAGE = "wien-atlas-2027-places";
+let places = [];
+let addMode = false;
+let districtData = null;
+
+try {
+  places = JSON.parse(localStorage.getItem(STORAGE) || "[]");
+} catch { places = []; }
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: STYLE,
+  center: [16.3738, 48.2082],
+  zoom: 11.5,
+  minZoom: 9,
+  maxZoom: 19
+});
+
+map.addControl(new maplibregl.NavigationControl(), "top-right");
+map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+
+function setStatus(message) {
+  document.getElementById("status").textContent = message;
+}
+
+function savePlaces() {
+  localStorage.setItem(STORAGE, JSON.stringify(places));
+  renderPlaces();
+}
+
+function renderPlaces() {
+  const list = document.getElementById("pin-list");
+  list.replaceChildren();
+
+  places.forEach((p, index) => {
+    const li = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = `${p.name} — ${p.category}`;
+    const notes = document.createElement("div");
+    notes.textContent = p.notes || "";
+    const jump = document.createElement("button");
+    jump.textContent = "Go to pin";
+    jump.onclick = () => map.flyTo({
+      center: [p.lng, p.lat], zoom: 16
+    });
+    const remove = document.createElement("button");
+    remove.textContent = "Delete";
+    remove.onclick = () => {
+      places.splice(index, 1);
+      savePlaces();
+      updatePinLayer();
+    };
+    li.append(title, notes, jump, remove);
+    list.append(li);
+  });
+}
+
+function updatePinLayer() {
+  if (!map.getSource("trip-places")) return;
+  map.getSource("trip-places").setData({
+    type: "FeatureCollection",
+    features: places.map(p => ({
+      type: "Feature",
+      geometry: {
+        type: "Point", coordinates: [p.lng, p.lat]
+      },
+      properties: {
+        name: p.name,
+        category: p.category,
+        notes: p.notes
+      }
+    }))
+  });
+}
+
+function addDistrictLayers(data) {
+  districtData = data;
+  map.addSource("vienna-districts", {
+    type: "geojson", data
+  });
+
+  map.addLayer({
+    id: "district-fills",
+    type: "fill",
+    source: "vienna-districts",
+    paint: { "fill-color": "#f1efe6", "fill-opacity": 0.08 }
+  });
+
+  map.addLayer({
+    id: "district-borders",
+    type: "line",
+    source: "vienna-districts",
+    paint: {
+      "line-color": "#8b6558",
+      "line-width": [
+        "interpolate", ["linear"], ["zoom"],
+        9, 1.1, 13, 2
+      ],
+      "line-opacity": 0.9
+    }
+  });
+
+  // District names and numbers. Check actual WFS field names
+  // in the browser console if labels do not appear.
+  map.addLayer({
+    id: "district-labels",
+    type: "symbol",
+    source: "vienna-districts",
+    layout: {
+      "text-field": [
+        "concat",
+        ["to-string", ["get", "BEZNR"]],
+        " · ",
+        ["coalesce", ["get", "NAMEK"], ["get", "NAMEG"], ""]
+      ],
+      "text-size": 11,
+      "text-font": ["Noto Sans Regular"],
+      "text-allow-overlap": false
+    },
+    paint: {
+      "text-color": "#74594d",
+      "text-halo-color": "#f1efe6",
+      "text-halo-width": 1.5
+    }
+  });
+
+  // Keep district lines and labels above the base map.
+  map.moveLayer("district-borders");
+  map.moveLayer("district-labels");
+}
+
+function restyleBaseMap() {
+  const layers = map.getStyle().layers || [];
+
+  for (const layer of layers) {
+    const id = layer.id.toLowerCase();
+
+    try {
+      if (layer.type === "background") {
+        map.setPaintProperty(
+          layer.id, "background-color", "#f1efe6"
+        );
+      }
+
+      if (layer.type === "fill" &&
+          /building/.test(id)) {
+        map.setPaintProperty(layer.id, "fill-color", "#292b28");
+        map.setPaintProperty(layer.id, "fill-opacity", 0.94);
+      }
+
+      if (layer.type === "fill" &&
+          /park|garden|grass|wood|landcover|landuse/.test(id)) {
+        map.setPaintProperty(layer.id, "fill-color", "#c8d8b8");
+      }
+
+      if (layer.type === "fill" && /water/.test(id)) {
+        map.setPaintProperty(layer.id, "fill-color", "#a9d5e1");
+      }
+
+      if (layer.type === "line" && /waterway/.test(id)) {
+        map.setPaintProperty(layer.id, "line-color", "#82bdcf");
+      }
+
+      // Style ordinary road lines as light streets.
+      if (layer.type === "line" &&
+          /transportation|road|street/.test(id) &&
+          !/label|shield|boundary/.test(id)) {
+        map.setPaintProperty(layer.id, "line-color", "#dedbd0");
+      }
+    } catch (error) {
+      console.debug("Skipped style layer", layer.id, error);
+    }
+  }
+}
+
+function toggleStreetNames(show) {
+  for (const layer of map.getStyle().layers || []) {
+    const id = layer.id.toLowerCase();
+    if (layer.type === "symbol" &&
+        /road|street|transportation/.test(id) &&
+        /label|name/.test(id) &&
+        !/district/.test(id)) {
+      map.setLayoutProperty(
+        layer.id, "visibility", show ? "visible" : "none"
+      );
+    }
+  }
+}
+
+function toggleDistricts(show) {
+  ["district-fills", "district-borders", "district-labels"]
+    .forEach(id => {
+      if (map.getLayer(id)) {
+        map.setLayoutProperty(
+          id, "visibility", show ? "visible" : "none"
+        );
+      }
+    });
+}
+
+function toggleParks(show) {
+  for (const layer of map.getStyle().layers || []) {
+    const id = layer.id.toLowerCase();
+    if (/park|garden|grass|wood|landcover|landuse|waterway|water/.test(id)) {
+      try {
+        map.setLayoutProperty(
+          id, "visibility", show ? "visible" : "none"
+        );
+      } catch {}
+    }
+  }
+}
+
+map.on("load", async () => {
+  restyleBaseMap();
+
+  try {
+    const response = await fetch(DISTRICTS);
+    if (!response.ok) throw new Error("District request failed");
+    const data = await response.json();
+    addDistrictLayers(data);
+    setStatus(`District data loaded: ${data.features.length} features.`);
+  } catch (error) {
+    console.error(error);
+    setStatus("District data failed to load. Check WFS availability.");
+  }
+
+  map.addSource("trip-places", {
+    type: "geojson",
+    data: { type: "FeatureCollection", features: [] }
+  });
+
+  map.addLayer({
+    id: "trip-place-points",
+    type: "circle",
+    source: "trip-places",
+    paint: {
+      "circle-radius": 7,
+      "circle-color": "#b75d42",
+      "circle-stroke-color": "#fffdf5",
+      "circle-stroke-width": 2
+    }
+  });
+
+  map.addLayer({
+    id: "trip-place-labels",
+    type: "symbol",
+    source: "trip-places",
+    layout: {
+      "text-field": ["get", "name"],
+      "text-size": 12,
+      "text-offset": [0, 1.2],
+      "text-anchor": "top",
+      "text-allow-overlap": false
+    },
+    paint: {
+      "text-color": "#292b28",
+      "text-halo-color": "#f1efe6",
+      "text-halo-width": 2
+    }
+  });
+
+  map.on("click", e => {
+    if (!addMode) return;
+
+    const name = prompt("Place name:");
+    if (!name) return;
+    const category = prompt(
+      "Category (Architecture, Café, Museum, Park, Other):",
+      "Architecture"
+    ) || "Other";
+    const notes = prompt("Notes:") || "";
+
+    places.push({
+      name, category, notes,
+      lng: Number(e.lngLat.lng.toFixed(6)),
+      lat: Number(e.lngLat.lat.toFixed(6))
+    });
+    savePlaces();
+    updatePinLayer();
+  });
+
+  renderPlaces();
+  updatePinLayer();
+});
+
+document.getElementById("streets").onchange = e =>
+  toggleStreetNames(e.target.checked);
+document.getElementById("districts").onchange = e =>
+  toggleDistricts(e.target.checked);
+document.getElementById("parks").onchange = e =>
+  toggleParks(e.target.checked);
+
+document.getElementById("add").onclick = e => {
+  addMode = !addMode;
+  e.target.textContent = addMode ? "Cancel adding" : "＋ Add place";
+  document.getElementById("map").style.cursor =
+    addMode ? "crosshair" : "";
+  setStatus(addMode
+    ? "Click the map to add a place."
+    : "Place adding cancelled.");
+};
+
+document.getElementById("export").onclick = () => {
+  const blob = new Blob(
+    [JSON.stringify(places, null, 2)],
+    { type: "application/json" }
+  );
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "vienna-2027-places.json";
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+document.getElementById("import").onclick = () =>
+  document.getElementById("file").click();
+
+document.getElementById("file").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const imported = JSON.parse(await file.text());
+    if (!Array.isArray(imported)) throw new Error("Expected an array");
+    places = imported.filter(p =>
+      typeof p.name === "string" &&
+      Number.isFinite(p.lng) && Number.isFinite(p.lat)
+    );
+    savePlaces();
+    updatePinLayer();
+    setStatus("Places imported.");
+  } catch {
+    setStatus("Import failed: invalid places JSON.");
+  }
+  e.target.value = "";
+};
+</script>
+</body>
+</html>
